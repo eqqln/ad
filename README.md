@@ -36,3 +36,7 @@ bash plugins/build-all.sh
 - 推送到 `main` 或手动运行 Actions → `Build iOS Plugins`
 - 编译成功后 `release/*.dylib` 自动提交回仓库
 - 网站按 `release/` 目录同步到插件库
+
+## 构建状态
+
+每次推送到 main 会自动编译并回写 release/ 目录。
