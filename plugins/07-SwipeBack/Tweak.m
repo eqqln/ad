@@ -56,6 +56,16 @@ static const void *kSBTabSwipe  = &kSBTabSwipe;
 static const void *kSBModalDone = &kSBModalDone;
 static const void *kSBModalPan  = &kSBModalPan;
 static const void *kSBHandlerKey= &kSBHandlerKey;
+static const void *kSBTagKey     = &kSBTagKey;
+
+/* UIGestureRecognizer 本身没有 tag，用关联对象补一个 */
+@interface UIGestureRecognizer (SBTag)
+@property (nonatomic, assign) NSInteger sbTag;
+@end
+@implementation UIGestureRecognizer (SBTag)
+- (NSInteger)sbTag { return [objc_getAssociatedObject(self, kSBTagKey) integerValue]; }
+- (void)setSbTag:(NSInteger)t { objc_setAssociatedObject(self, kSBTagKey, @(t), OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+@end
 
 #pragma mark - 小工具
 
@@ -146,7 +156,7 @@ static UIViewController *SBTopViewController(void) {
     }
 
     /* TabBar 切换手势走另一套判断 */
-    if (g.tag == kTagTabSwipe) {
+    if (g.sbTag == kTagTabSwipe) {
         UITabBarController *tab = (UITabBarController *)g.view.nextResponder;
         if (![tab isKindOfClass:[UITabBarController class]]) {
             UIResponder *r = g.view.nextResponder;
@@ -171,9 +181,9 @@ static UIViewController *SBTopViewController(void) {
     CGPoint v = [pan velocityInView:pan.view];
     /* 横向位移必须明显大于纵向，避免和上下滚动抢 */
     if (fabs(v.x) < fabs(v.y) * 1.2) return NO;
-    if (pan.tag == kTagFullscreenPan) return gSwipeRight && v.x > 0;
+    if (pan.sbTag == kTagFullscreenPan) return gSwipeRight && v.x > 0;
     /* tag 0 = 系统自带的 UIScreenEdgePanGestureRecognizer，放行 */
-    if (pan.tag == 0) return YES;
+    if (pan.sbTag == 0) return YES;
     return NO;
 }
 
@@ -336,7 +346,7 @@ static void SBWalk(UIViewController *vc, int depth) {
         UITabBarController *tab = (UITabBarController *)vc;
         for (UIViewController *c in tab.viewControllers) SBWalk(c, depth + 1);
     }
-    for (UIViewController *c in vc.children) SBWalk(c, depth + 1);
+    for (UIViewController *c in vc.childViewControllers) SBWalk(c, depth + 1);
     if (vc.presentedViewController) SBWalk(vc.presentedViewController, depth + 1);
 }
 
@@ -359,7 +369,7 @@ static void SBSetupNav(UINavigationController *nav) {
     /* 全屏「从左往右」返回：复制系统转场的 target/action，动画与系统一致 */
     if (gFullscreen && gSwipeRight && sys && nav.view) {
         UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:nil action:NULL];
-        pan.tag = kTagFullscreenPan;
+        pan.sbTag = kTagFullscreenPan;
         pan.maximumNumberOfTouches = 1;
         pan.delegate = del;
 
@@ -384,7 +394,7 @@ static void SBSetupNav(UINavigationController *nav) {
         UISwipeGestureRecognizer *sw = [[UISwipeGestureRecognizer alloc] initWithTarget:h
                                                                                action:@selector(handleLeftSwipe:)];
         sw.direction = UISwipeGestureRecognizerDirectionLeft;
-        sw.tag = kTagLeftSwipe;
+        sw.sbTag = kTagLeftSwipe;
         sw.delegate = del;
         sw.numberOfTouchesRequired = 1;
         [nav.view addGestureRecognizer:sw];
@@ -412,7 +422,7 @@ static void SBSetupTab(UITabBarController *tab) {
         UISwipeGestureRecognizer *sw = [[UISwipeGestureRecognizer alloc] initWithTarget:h
                                                                                action:@selector(handleTabSwipe:)];
         sw.direction = (UISwipeGestureRecognizerDirection)dir.integerValue;
-        sw.tag = kTagTabSwipe;
+        sw.sbTag = kTagTabSwipe;
         sw.delegate = del;
         [tab.view addGestureRecognizer:sw];
         objc_setAssociatedObject(sw, kSBHandlerKey, h, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -524,7 +534,18 @@ static void SBLoadConfig(void) {
     if (cfg[@"tab_swipe"] != nil)       gTabSwipe     = [cfg[@"tab_swipe"] boolValue];
     if (cfg[@"haptic"] != nil)          gHaptic       = [cfg[@"haptic"] boolValue];
     if (cfg[@"edge_width"] != nil)      gEdgeWidth    = [cfg[@"edge_width"] doubleValue];
-    if ([cfg[@"exclude_classes"] isKindOfClass:[NSArray class]]) gExclude = cfg[@"exclude_classes"];
+    id ex = cfg[@"exclude_classes"];
+    if ([ex isKindOfClass:[NSArray class]]) {
+        gExclude = ex;
+    } else if ([ex isKindOfClass:[NSString class]] && [(NSString *)ex length]) {
+        /* 网站面板按逗号分隔下发，这里拆成数组 */
+        NSMutableArray *arr = [NSMutableArray array];
+        for (NSString *part in [(NSString *)ex componentsSeparatedByString:@","]) {
+            NSString *t = [part stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+            if (t.length) [arr addObject:t];
+        }
+        gExclude = arr.count ? arr : nil;
+    }
 
     /* 关闭全屏手势时，右滑交回系统边缘手势，保证仍可返回 */
     if (!gFullscreen) gSwipeRight = NO;
