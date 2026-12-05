@@ -1,0 +1,104 @@
+SDK: /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk
+
+
+===== 编译 01-AppLock =====
+xcrun --sdk iphoneos clang -arch arm64 -isysroot /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk -fobjc-arc -fobjc-runtime=ios-12.0 -O2 -dynamiclib -install_name @executable_path/Frameworks/AppLock.dylib -framework Foundation -framework UIKit -I.. -o AppLock.dylib Tweak.m ../fishhook/fishhook.c
+Tweak.m:71:59: warning: 'keyWindow' is deprecated: first deprecated in iOS 13.0 - Should not be used for applications that support multiple scenes as it returns a key window across all connected scenes [-Wdeprecated-declarations]
+   71 |     UIWindow *window = [[UIApplication sharedApplication] keyWindow];
+      |                                                           ^
+/Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk/System/Library/Frameworks/UIKit.framework/Headers/UIApplication.h:108:51: note: property 'keyWindow' is declared deprecated here
+  108 | @property(nullable, nonatomic,readonly) UIWindow *keyWindow API_DEPRECATED("Should not be used for applications that support multiple scenes as it returns a key window across all connected scenes", ios(2.0, 13.0)) API_UNAVAILABLE(visionos, watchos);
+      |                                                   ^
+/Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk/System/Library/Frameworks/UIKit.framework/Headers/UIApplication.h:108:51: note: 'keyWindow' has been explicitly marked deprecated here
+1 warning generated.
+OK -> /Users/runner/work/ad/ad/plugins/../release/AppLock.dylib
+
+===== 编译 02-AdBlock =====
+xcrun --sdk iphoneos clang -arch arm64 -isysroot /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk -fobjc-arc -fobjc-runtime=ios-12.0 -O2 -dynamiclib -install_name @executable_path/Frameworks/AdBlock.dylib -framework Foundation -framework UIKit -framework WebKit -I.. -o AdBlock.dylib Tweak.m ../fishhook/fishhook.c
+OK -> /Users/runner/work/ad/ad/plugins/../release/AdBlock.dylib
+
+===== 编译 03-AuthGuard =====
+xcrun --sdk iphoneos clang -arch arm64 -isysroot /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk -fobjc-arc -fobjc-runtime=ios-12.0 -O2 -dynamiclib -install_name @executable_path/Frameworks/AuthGuard.dylib -framework Foundation -framework UIKit -framework SystemConfiguration -framework CFNetwork -framework CoreGraphics -I.. -o AuthGuard.dylib Tweak.m ../fishhook/fishhook.c
+Tweak.m:116:59: warning: 'windows' is deprecated: first deprecated in iOS 15.0 - Use UIWindowScene.windows on a relevant window scene instead [-Wdeprecated-declarations]
+  116 |     for (UIWindow *w in [UIApplication sharedApplication].windows) {
+      |                                                           ^
+/Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk/System/Library/Frameworks/UIKit.framework/Headers/UIApplication.h:109:62: note: 'windows' has been explicitly marked deprecated here
+  109 | @property(nonatomic,readonly) NSArray<__kindof UIWindow *>  *windows API_DEPRECATED("Use UIWindowScene.windows on a relevant window scene instead", ios(2.0, 15.0), visionos(1.0, 1.0)) API_UNAVAILABLE(watchos);
+      |                                                              ^
+Tweak.m:119:46: warning: 'windows' is deprecated: first deprecated in iOS 15.0 - Use UIWindowScene.windows on a relevant window scene instead [-Wdeprecated-declarations]
+  119 |     return [UIApplication sharedApplication].windows.firstObject;
+      |                                              ^
+/Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk/System/Library/Frameworks/UIKit.framework/Headers/UIApplication.h:109:62: note: 'windows' has been explicitly marked deprecated here
+  109 | @property(nonatomic,readonly) NSArray<__kindof UIWindow *>  *windows API_DEPRECATED("Use UIWindowScene.windows on a relevant window scene instead", ios(2.0, 15.0), visionos(1.0, 1.0)) API_UNAVAILABLE(watchos);
+      |                                                              ^
+2 warnings generated.
+OK -> /Users/runner/work/ad/ad/plugins/../release/AuthGuard.dylib
+
+===== 编译 04-BrandKit =====
+xcrun --sdk iphoneos clang -arch arm64 -isysroot /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk -fobjc-arc -fobjc-runtime=ios-12.0 -O2 -dynamiclib -install_name @executable_path/Frameworks/BrandKit.dylib -framework Foundation -framework UIKit -I.. -o BrandKit.dylib Tweak.m ../fishhook/fishhook.c
+OK -> /Users/runner/work/ad/ad/plugins/../release/BrandKit.dylib
+
+===== 编译 05-AntiDebug =====
+xcrun --sdk iphoneos clang -arch arm64 -isysroot /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk -fobjc-arc -fobjc-runtime=ios-12.0 -O2 -dynamiclib -install_name @executable_path/Frameworks/AntiDebug.dylib -framework Foundation -framework UIKit -framework SystemConfiguration -framework CFNetwork -I.. -o AntiDebug.dylib Tweak.m ../fishhook/fishhook.c
+OK -> /Users/runner/work/ad/ad/plugins/../release/AntiDebug.dylib
+
+===== 编译 06-AntiCrash =====
+xcrun --sdk iphoneos clang -arch arm64 -isysroot /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk -fobjc-arc -fobjc-runtime=ios-12.0 -O2 -dynamiclib -install_name @executable_path/Frameworks/AntiCrash.dylib -framework Foundation -framework UIKit -I.. -o AntiCrash.dylib Tweak.m ../fishhook/fishhook.c
+OK -> /Users/runner/work/ad/ad/plugins/../release/AntiCrash.dylib
+
+===== 编译 07-SwipeBack =====
+xcrun --sdk iphoneos clang -arch arm64 -isysroot /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk -fobjc-arc -fobjc-runtime=ios-12.0 -O2 -dynamiclib -install_name @executable_path/Frameworks/SwipeBack.dylib -framework Foundation -framework UIKit -framework CoreGraphics -framework AudioToolbox -I.. -o SwipeBack.dylib Tweak.m ../fishhook/fishhook.c
+Tweak.m:118:56: warning: 'keyWindow' is deprecated: first deprecated in iOS 13.0 - Should not be used for applications that support multiple scenes as it returns a key window across all connected scenes [-Wdeprecated-declarations]
+  118 |     if (!win) win = [[UIApplication sharedApplication] keyWindow];
+      |                                                        ^
+/Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk/System/Library/Frameworks/UIKit.framework/Headers/UIApplication.h:108:51: note: property 'keyWindow' is declared deprecated here
+  108 | @property(nullable, nonatomic,readonly) UIWindow *keyWindow API_DEPRECATED("Should not be used for applications that support multiple scenes as it returns a key window across all connected scenes", ios(2.0, 13.0)) API_UNAVAILABLE(visionos, watchos);
+      |                                                   ^
+/Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk/System/Library/Frameworks/UIKit.framework/Headers/UIApplication.h:108:51: note: 'keyWindow' has been explicitly marked deprecated here
+Tweak.m:149:11: error: property 'tag' not found on object of type 'UIGestureRecognizer *'
+  149 |     if (g.tag == kTagTabSwipe) {
+      |           ^
+Tweak.m:174:13: error: property 'tag' not found on object of type 'UIPanGestureRecognizer *'
+  174 |     if (pan.tag == kTagFullscreenPan) return gSwipeRight && v.x > 0;
+      |             ^
+Tweak.m:176:13: error: property 'tag' not found on object of type 'UIPanGestureRecognizer *'
+  176 |     if (pan.tag == 0) return YES;
+      |             ^
+Tweak.m:339:36: error: property 'children' not found on object of type 'UIViewController *'
+  339 |     for (UIViewController *c in vc.children) SBWalk(c, depth + 1);
+      |                                    ^
+Tweak.m:362:13: error: property 'tag' not found on object of type 'UIPanGestureRecognizer *'
+  362 |         pan.tag = kTagFullscreenPan;
+      |             ^
+Tweak.m:387:12: error: property 'tag' not found on object of type 'UISwipeGestureRecognizer *'
+  387 |         sw.tag = kTagLeftSwipe;
+      |            ^
+Tweak.m:415:12: error: property 'tag' not found on object of type 'UISwipeGestureRecognizer *'
+  415 |         sw.tag = kTagTabSwipe;
+      |            ^
+Tweak.m:502:59: warning: 'windows' is deprecated: first deprecated in iOS 15.0 - Use UIWindowScene.windows on a relevant window scene instead [-Wdeprecated-declarations]
+  502 |     for (UIWindow *w in [UIApplication sharedApplication].windows) {
+      |                                                           ^
+/Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk/System/Library/Frameworks/UIKit.framework/Headers/UIApplication.h:109:62: note: 'windows' has been explicitly marked deprecated here
+  109 | @property(nonatomic,readonly) NSArray<__kindof UIWindow *>  *windows API_DEPRECATED("Use UIWindowScene.windows on a relevant window scene instead", ios(2.0, 15.0), visionos(1.0, 1.0)) API_UNAVAILABLE(watchos);
+      |                                                              ^
+Tweak.m:557:75: warning: 'windows' is deprecated: first deprecated in iOS 15.0 - Use UIWindowScene.windows on a relevant window scene instead [-Wdeprecated-declarations]
+  557 |                     for (UIWindow *w in [UIApplication sharedApplication].windows) {
+      |                                                                           ^
+/Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk/System/Library/Frameworks/UIKit.framework/Headers/UIApplication.h:109:62: note: 'windows' has been explicitly marked deprecated here
+  109 | @property(nonatomic,readonly) NSArray<__kindof UIWindow *>  *windows API_DEPRECATED("Use UIWindowScene.windows on a relevant window scene instead", ios(2.0, 15.0), visionos(1.0, 1.0)) API_UNAVAILABLE(watchos);
+      |                                                              ^
+3 warnings and 7 errors generated.
+make: *** [SwipeBack.dylib] Error 1
+ERROR: 07-SwipeBack 编译失败
+
+===== 产物 =====
+-rwxr-xr-x  1 runner  staff    91K Dec  5 06:22 /Users/runner/work/ad/ad/plugins/../release/AdBlock.dylib
+-rwxr-xr-x  1 runner  staff    75K Dec  5 06:22 /Users/runner/work/ad/ad/plugins/../release/AntiCrash.dylib
+-rwxr-xr-x  1 runner  staff    70K Dec  5 06:22 /Users/runner/work/ad/ad/plugins/../release/AntiDebug.dylib
+-rwxr-xr-x  1 runner  staff    74K Dec  5 06:22 /Users/runner/work/ad/ad/plugins/../release/AppLock.dylib
+-rwxr-xr-x  1 runner  staff    95K Dec  5 06:22 /Users/runner/work/ad/ad/plugins/../release/AuthGuard.dylib
+-rwxr-xr-x  1 runner  staff    70K Dec  5 06:22 /Users/runner/work/ad/ad/plugins/../release/BrandKit.dylib
+
+成功: 01-AppLock 02-AdBlock 03-AuthGuard 04-BrandKit 05-AntiDebug 06-AntiCrash
+失败: 07-SwipeBack
