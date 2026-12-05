@@ -129,7 +129,7 @@ static void AGShowShield(void) {
         gShield.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         gShield.userInteractionEnabled = YES;
 
-        UILabel *tip = [[UILabel alloc] initWithFrame:CGRectZero];
+        UILabel *tip = [[UILabel alloc] init];
         tip.text = @"请先激活后使用";
         tip.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
         tip.textColor = [UIColor colorWithWhite:0.45 alpha:1];
