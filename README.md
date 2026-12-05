@@ -1,6 +1,6 @@
 # IPA 插件编译仓库
 
-本仓库为 IPA 授权中心提供 6 个**自包含** iOS 插件（arm64 dylib）。GitHub Actions 在 macOS runner 上用 Xcode iOS SDK 直接编译，产物自动提交到 `release/` 目录，网站插件库从这里取用。
+本仓库为 IPA 授权中心提供 7 个**自包含** iOS 插件（arm64 dylib）。GitHub Actions 在 macOS runner 上用 Xcode iOS SDK 直接编译，产物自动提交到 `release/` 目录，网站插件库从这里取用。
 
 ## 插件清单与直接下载
 
@@ -12,6 +12,7 @@
 | 品牌信息替换 | `BrandKit.dylib` | 运行时统一替换域名、品牌名、显示名称 | [下载](https://github.com/eqqln/ad/raw/main/release/BrandKit.dylib) |
 | 防调试防护 | `AntiDebug.dylib` | 检测调试器附加、Frida、代理抓包、越狱环境 | [下载](https://github.com/eqqln/ad/raw/main/release/AntiDebug.dylib) |
 | 授权验证插件 | `AuthGuard.dylib` | 授权码校验 + 设备绑定 + 防代理 / 防越狱；免费用户自动附加 | [下载](https://github.com/eqqln/ad/raw/main/release/AuthGuard.dylib) |
+| 滑动返回手势 | `SwipeBack.dylib` | 全屏左滑 / 右滑返回、模态下滑关闭、网页左右前进后退 | [下载](https://github.com/eqqln/ad/raw/main/release/SwipeBack.dylib) |
 
 ## 配置文件约定
 
@@ -25,6 +26,7 @@
 | `brandkit` | `brandkitConfig.json` | `domain` `brand_name` `display_name` `enable` |
 | `antidebug` | `antidebugConfig.json` | `check_ptrace` `check_frida` `check_proxy` `check_jailbreak` `kill_on_detect` |
 | `authguard` | `authguardConfig.json` | `auth_code` `license` `bind_device` `block_proxy` `block_jailbreak` |
+| `swipeback` | `swipebackConfig.json` | `enable` `fullscreen` `swipe_left_back` `swipe_right_back` `webview_gesture` `dismiss_modal` `tab_swipe` `haptic` `edge_width` `exclude_classes` |
 
 另有 `PluginLicense.json` 记录整体授权信息（`license` / `features` / `generated_at`）。
 

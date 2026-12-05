@@ -1,0 +1,6 @@
+Package: com.local.swipeback
+Name: SwipeBack
+Version: 1.0.0
+Architecture: iphoneos-arm
+Maintainer: local
+Description: Full-screen swipe back gesture, self-contained dylib (no Substrate/jailbreak dependency)
