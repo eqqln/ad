@@ -62,4 +62,29 @@ static inline BOOL ABHookMethod(Class cls, SEL sel, IMP newImp, IMP *origImp, BO
 #define HKInstance(cls, sel, imp, orig) ABHookMethod((cls), (sel), (IMP)(imp), (orig), NO)
 #define HKClass(cls, sel, imp, orig)    ABHookMethod((cls), (sel), (IMP)(imp), (orig), YES)
 
+/*
+ * 按类名字符串注册（类未加载时安全跳过）。
+ * HKRegisterInstance(className, selName, imp, typeEncoding, orig)
+ * HKRegisterClass(className, selName, imp, typeEncoding, orig)
+ */
+static inline BOOL ABRegisterMethod(const char *className, const char *selName,
+                                    IMP newImp, const char *types, IMP *origImp, BOOL isClassMethod) {
+    if (!className || !selName || !newImp) return NO;
+    Class cls = objc_getClass(className);
+    if (cls == Nil) return NO;
+    SEL sel = sel_registerName(selName);
+    Method m = isClassMethod ? class_getClassMethod(cls, sel) : class_getInstanceMethod(cls, sel);
+    if (m == (Method)0) {
+        /* 方法不存在：按给定类型编码新增，避免崩溃 */
+        Class target = isClassMethod ? object_getClass((id)cls) : cls;
+        return class_addMethod(target, sel, newImp, types ? types : "v@:");
+    }
+    return ABHookMethod(cls, sel, newImp, origImp, isClassMethod);
+}
+
+#define HKRegisterInstance(className, selName, imp, types, orig) \
+    ABRegisterMethod((className), (selName), (IMP)(imp), (types), (orig), NO)
+#define HKRegisterClass(className, selName, imp, types, orig) \
+    ABRegisterMethod((className), (selName), (IMP)(imp), (types), (orig), YES)
+
 #endif /* AD_HOOKING_H */
