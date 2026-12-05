@@ -26,9 +26,23 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-path
 
       - name: Build all plugins
+        id: build
         run: |
           chmod +x plugins/build-all.sh
-          bash plugins/build-all.sh
+          set +e
+          bash plugins/build-all.sh 2>&1 | tee build.log
+          rc=${PIPESTATUS[0]}
+          set -e
+          echo "BUILD_RC=$rc"
+          if [ "$rc" -ne 0 ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            cp build.log BUILD_ERROR.log
+            git add -f BUILD_ERROR.log
+            git commit -m "chore: save build error log [skip ci]" || true
+            git push origin HEAD:main || true
+            exit "$rc"
+          fi
 
       - name: Verify dylibs
         run: |
