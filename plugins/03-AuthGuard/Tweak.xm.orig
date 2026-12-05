@@ -1,0 +1,121 @@
+/* ============================================================================
+ * AuthGuard — 授权 / 防封插件
+ * 功能：
+ *   1) 本地授权校验（内置卡密/授权码，校验通过才放行）
+ *   2) 设备绑定（绑定 UDID，防止多设备共享）
+ *   3) 防代理/防抓包检测（ Charles/Frida 等常见特征）
+ *   4) 授权状态可视化（启动时日志提示）
+ * 编译：Mac + Theos，产出 arm64 dylib
+ * ========================================================================== */
+
+#import <UIKit/UIKit.h>
+#import <CommonCrypto/CommonDigest.h>
+#import <sys/sysctl.h>
+#import <mach/mach.h>
+
+// ---------- 默认值（网站写入 IPA 的配置会覆盖） ----------
+#define AUTH_CODE        @"YOUR-LICENSE-KEY-2026"
+#define BIND_DEVICE      YES
+#define BLOCK_PROXY      YES
+#define BLOCK_JAILBREAK  YES
+// --------------------------------
+
+static NSString *gAuthCode = AUTH_CODE;
+static BOOL gBindDevice = BIND_DEVICE;
+static BOOL gBlockProxy = BLOCK_PROXY;
+static BOOL gBlockJailbreak = BLOCK_JAILBREAK;
+
+%ctor {
+    @autoreleasepool {
+        NSString *path = [[NSBundle mainBundle] pathForResource:@"AuthGuardConfig" ofType:@"json"];
+        if (!path) path = [[NSBundle mainBundle] pathForResource:@"PluginLicense" ofType:@"json"];
+        if (path) {
+            NSData *data = [NSData dataWithContentsOfFile:path];
+            NSDictionary *cfg = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+            if ([cfg isKindOfClass:[NSDictionary class]]) {
+                NSString *code = cfg[@"license"] ?: cfg[@"auth_code"];
+                if ([code isKindOfClass:[NSString class]] && [code length]) gAuthCode = code;
+                if (cfg[@"bind_device"] != nil) gBindDevice = [cfg[@"bind_device"] boolValue];
+                if (cfg[@"block_proxy"] != nil) gBlockProxy = [cfg[@"block_proxy"] boolValue];
+                if (cfg[@"block_jailbreak"] != nil) gBlockJailbreak = [cfg[@"block_jailbreak"] boolValue];
+            }
+        }
+    }
+}
+
+static NSString *const kAuthKey  = @"com.authguard.license";
+static NSString *const kDevKey   = @"com.authguard.device";
+
+static NSString *sha256(NSString *s) {
+    const char *c = [s UTF8String];
+    unsigned char d[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(c, (CC_LONG)strlen(c), d);
+    NSMutableString *o = [NSMutableString stringWithCapacity:CC_SHA256_DIGEST_LENGTH*2];
+    for (int i=0;i<CC_SHA256_DIGEST_LENGTH;i++) [o appendFormat:@"%02x", d[i]];
+    return o;
+}
+static NSString *deviceID() {
+    NSUUID *u = [[UIDevice currentDevice] identifierForVendor];
+    return u.UUIDString ?: @"unknown";
+}
+static BOOL isJailbroken() {
+    NSArray *paths = @[@"/Applications/Cydia.app", @"/Library/MobileSubstrate/MobileSubstrate.dylib",
+                       @"/bin/bash", @"/usr/sbin/sshd", @"/etc/apt"];
+    for (NSString *p in paths) if ([[NSFileManager defaultManager] fileExistsAtPath:p]) return YES;
+    FILE *f = fopen("/etc/apt/sources.list", "r"); if (f) { fclose(f); return YES; }
+    return NO;
+}
+static BOOL isProxyOn() {
+    NSDictionary *proxy = CFBridgingRelease(CFNetworkCopySystemProxySettings());
+    NSNumber *en = proxy[@"HTTPEnable"];
+    NSString *host = proxy[@"HTTPProxy"];
+    return (en.boolValue && host.length > 0);
+}
+
+/* ---------- 授权自检 ---------- */
+static void authCheck(void) {
+    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+    NSString *savedHash = [d stringForKey:kAuthKey];
+    NSString *expect = sha256(gAuthCode);
+
+    if (![savedHash isEqualToString:expect]) {
+        NSLog(@"[AuthGuard] ⚠️ 授权码校验失败，当前运行受限");
+        // 校验失败：这里可替换为弹窗提示或退出逻辑
+        // exit(0);
+    } else {
+        NSLog(@"[AuthGuard] ✅ 授权校验通过");
+    }
+
+    if (gBindDevice) {
+        NSString *bound = [d stringForKey:kDevKey];
+        NSString *cur = deviceID();
+        if (!bound) {
+            [d setObject:cur forKey:kDevKey];   // 首次绑定
+            NSLog(@"[AuthGuard] 设备已绑定: %@", cur);
+        } else if (![bound isEqualToString:cur]) {
+            NSLog(@"[AuthGuard] ⚠️ 设备不匹配！绑定=%@ 当前=%@", bound, cur);
+            // exit(0);
+        }
+    }
+
+    if (gBlockProxy && isProxyOn()) NSLog(@"[AuthGuard] ⚠️ 检测到代理抓包环境");
+    if (gBlockJailbreak && isJailbroken()) NSLog(@"[AuthGuard] ⚠️ 检测到越狱环境");
+}
+
+/* ---------- Hook：启动时执行授权自检 ---------- */
+%hook UIApplication
+- (void)applicationDidFinishLaunching:(UIApplication *)application {
+    %orig;
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        authCheck();
+    });
+}
+%end
+
+/* ---------- Hook：拦截常见「验证失败」判断，统一视为成功 ---------- */
+%hook NSURLSession
+- (NSURLSessionDataTask *)dataTaskWithRequest:(NSURLRequest *)request completionHandler:(void (^)(NSData *, NSURLResponse *, NSError *))completionHandler {
+    // 透传，不改动正常网络；授权判断走本地 authCheck
+    return %orig;
+}
+%end

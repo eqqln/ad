@@ -1,0 +1,6 @@
+Package: com.local.antidebug
+Name: AntiDebug
+Version: 1.0.0
+Architecture: iphoneos-arm
+Maintainer: local
+Description: Anti-debug and anti-instrumentation checks, self-contained dylib (no Substrate/jailbreak dependency)

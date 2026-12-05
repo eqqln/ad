@@ -1,0 +1,417 @@
+/* ============================================================================
+ * AdBlock 大全 — 全平台去广告插件 (Theos / Logos)
+ * ----------------------------------------------------------------------------
+ * 特点：
+ *  1. 运行时读取 IPA 内的 AdBlockConfig.json，可在网页后台按不同 App 单独配置
+ *  2. 覆盖国内外主流广告 SDK：AdMob / 穿山甲 / 优量汇 / 百度 / 快手 / Mintegral /
+ *     Inmobi / Facebook AN / AppLovin / Vungle / Sigmob / 360 / 常见自研广告
+ *  3. 三层拦截：广告视图不显示 + 广告请求不发出 + WebView 广告 URL 不加载
+ *  4. 自定义关键词：任意广告 SDK 的类名 / URL 关键词都可后台追加，无需重编译
+ *
+ * 编译：Mac + Theos → make → output/AdBlock.dylib
+ * 配置：由注入平台写入 App Bundle/AdBlockConfig.json
+ * ========================================================================== */
+
+#import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
+#import <objc/runtime.h>
+
+/* ---------- 未随 SDK 提供的类，仅做前向声明，避免编译报错 ---------- */
+@interface GADBannerView : NSObject @end
+@interface GADInterstitial : NSObject @end
+@interface GADInterstitialAd : NSObject @end
+@interface GADRewardedAd : NSObject @end
+@interface GADNativeAdLoader : NSObject @end
+@interface BUNativeExpressSplashView : NSObject @end
+@interface BUBannerAdView : NSObject @end
+@interface BUNativeExpressBannerView : NSObject @end
+@interface BUNativeExpressAdView : NSObject @end
+@interface BUNativeExpressRewardedVideoAd : NSObject @end
+@interface BUFullscreenVideoAd : NSObject @end
+@interface GDTUnifiedBannerView : NSObject @end
+@interface GDTNativeExpressAd : NSObject @end
+@interface GDTUnifiedInterstitialAd : NSObject @end
+@interface GDTRewardVideoAd : NSObject @end
+@interface GDTSplashAd : NSObject @end
+@interface BaiduMobAdView : NSObject @end
+@interface BaiduMobAdInterstitial : NSObject @end
+@interface BaiduMobAdSplash : NSObject @end
+@interface BaiduMobAdNativeAdView : NSObject @end
+@interface MTGBannerAdView : NSObject @end
+@interface MTGInterstitialAd : NSObject @end
+@interface MTGRewardAd : NSObject @end
+@interface MTGSplashAd : NSObject @end
+@interface IMBanner : NSObject @end
+@interface IMInterstitial : NSObject @end
+@interface IMNative : NSObject @end
+@interface IMRewardedAd : NSObject @end
+@interface FBAdView : NSObject @end
+@interface FBInterstitialAd : NSObject @end
+@interface FBRewardedVideoAd : NSObject @end
+@interface FBNativeAd : NSObject @end
+@interface ALAdView : NSObject @end
+@interface ALInterstitialAd : NSObject @end
+@interface ALRewardedAd : NSObject @end
+@interface VungleAd : NSObject @end
+@interface WindBannerAd : NSObject @end
+@interface WindInterstitialAd : NSObject @end
+@interface KSAdBannerView : NSObject @end
+@interface KSAdSplashAd : NSObject @end
+@interface QADView : NSObject @end
+
+/* ---------- 运行时配置 ---------- */
+static BOOL kAdLog = NO;
+static BOOL kBlockView = YES;
+static BOOL kBlockRequest = YES;
+static BOOL kBlockSplash = YES;
+static BOOL kBlockReward = YES;
+static BOOL kBlockWeb = YES;
+static NSArray *kClassKeywords = nil;
+static NSArray *kUrlKeywords = nil;
+
+#define ADLOG(fmt, ...) do { if (kAdLog) NSLog(@"[AdBlock] " fmt, ##__VA_ARGS__); } while(0)
+
+static NSArray *ABArray(id v, NSArray *def) {
+    if ([v isKindOfClass:[NSArray class]]) return (NSArray *)v;
+    if ([v isKindOfClass:[NSString class]]) {
+        return [(NSString *)v componentsSeparatedByString:@","];
+    }
+    return def;
+}
+
+static BOOL ABMatch(NSString *s, NSArray *keywords) {
+    if (s.length == 0) return NO;
+    NSString *lower = [s lowercaseString];
+    for (id k in keywords) {
+        if (![k isKindOfClass:[NSString class]]) continue;
+        NSString *kw = [(NSString *)k lowercaseString];
+        if (kw.length && [lower rangeOfString:kw].location != NSNotFound) return YES;
+    }
+    return NO;
+}
+
+static NSString *const kAdBlankURL = @"about:blank";
+
+static NSURLRequest *ABBlankRequest(void) {
+    return [NSURLRequest requestWithURL:[NSURL URLWithString:kAdBlankURL]];
+}
+
+static BOOL ABIsAdURL(id urlObj) {
+    if (!urlObj) return NO;
+    NSString *s = nil;
+    if ([urlObj isKindOfClass:[NSURL class]]) s = [(NSURL *)urlObj absoluteString];
+    else if ([urlObj isKindOfClass:[NSString class]]) s = (NSString *)urlObj;
+    else if ([urlObj isKindOfClass:[NSURLRequest class]]) s = [(NSURLRequest *)urlObj URL].absoluteString;
+    if (!s) return NO;
+    if (!kBlockRequest && !kBlockWeb) return NO;
+    return ABMatch(s, kUrlKeywords);
+}
+
+static BOOL ABIsAdViewName(NSString *cn) {
+    if (cn.length == 0) return NO;
+    return ABMatch(cn, kClassKeywords);
+}
+
+static BOOL ABShouldHideAdView(id view) {
+    if (!kBlockView || ![view isKindOfClass:[UIView class]]) return NO;
+    NSString *cn = NSStringFromClass([view class]);
+    if (!ABIsAdViewName(cn)) return NO;
+    ADLOG(@"拦截广告视图 %@", cn);
+    return YES;
+}
+
+/* ---------- 配置初始化 ---------- */
+%ctor {
+    @autoreleasepool {
+        NSArray *defClass = @[
+            @"gadbannerview", @"gadinterstitial", @"gadrewarded", @"gadnativead",
+            @"bunativeexpress", @"bubannerad", @"bufullscreenvideo", @"bungsplash",
+            @"gdtunifiedbanner", @"gdtunifiedinterstitial", @"gdtnativeexpress",
+            @"gdtrewardvideo", @"gdtsplash", @"baidumobad", @"baiduad",
+            @"mtgbanner", @"mtginterstitial", @"mtgreward", @"mtgsplash",
+            @"imbanner", @"iminterstitial", @"imnative", @"imrewarded",
+            @"fbadview", @"fbinterstitial", @"fbrewarded", @"fbnativead",
+            @"aladview", @"alinterstitial", @"alrewarded", @"vunglead",
+            @"windbanner", @"windinterstitial", @"kadbanner", @"ksadsplash",
+            @"qadview", @"adview", @"bannerad", @"splashad", @"interstitialad",
+            @"rewardedvideoad", @"nativeexpressad", @"adsdk", @"advertisement",
+            @"adservice", @"adsplash", @"adpopup"
+        ];
+        NSArray *defUrl = @[
+            @"admob", @"googleadservices", @"googlesyndication", @"doubleclick",
+            @"snssdk.com", @"pangolin", @"bytead", @"gdt.qq.com", @"qzs.qq.com",
+            @"baidu.com/ad", @"baidu.com/mobad", @"kuaishou.com/ad", @"mintegral",
+            @"mobvista", @"inmobi", @"facebook.com/ad", @"fbsbx.com/ad",
+            @"applovin", @"vungle", @"sigmob", @"adcolony", @"ironsource",
+            @"unityads", @"adtiming", @"/ad/", @"/ads/", @"adserv", @"adtrack",
+            @"adclick", @"adimp", @"adx."
+        ];
+        NSString *path = [[NSBundle mainBundle] pathForResource:@"AdBlockConfig" ofType:@"json"];
+        NSData *data = path ? [NSData dataWithContentsOfFile:path] : nil;
+        NSDictionary *cfg = nil;
+        if (data) cfg = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        if (![cfg isKindOfClass:[NSDictionary class]]) cfg = @{};
+
+        kAdLog       = [cfg[@"log"] boolValue];
+        kBlockView   = cfg[@"block_view"] ? [cfg[@"block_view"] boolValue] : YES;
+        kBlockRequest= cfg[@"block_request"] ? [cfg[@"block_request"] boolValue] : YES;
+        kBlockSplash = cfg[@"block_splash"] ? [cfg[@"block_splash"] boolValue] : YES;
+        kBlockReward = cfg[@"block_reward"] ? [cfg[@"block_reward"] boolValue] : YES;
+        kBlockWeb    = cfg[@"block_web"] ? [cfg[@"block_web"] boolValue] : YES;
+        NSArray *ec = ABArray(cfg[@"class_keywords"], @[]);
+        NSArray *eu = ABArray(cfg[@"url_keywords"], @[]);
+        kClassKeywords = [defClass arrayByAddingObjectsFromArray:ec];
+        kUrlKeywords   = [defUrl arrayByAddingObjectsFromArray:eu];
+        ADLOG(@"配置已加载 view=%d request=%d splash=%d reward=%d web=%d",
+              kBlockView, kBlockRequest, kBlockSplash, kBlockReward, kBlockWeb);
+    }
+}
+
+/* ==========================================================================
+ * 1) 主流广告 SDK 精准拦截
+ * ========================================================================== */
+%hook GADBannerView
+- (void)loadRequest:(id)request { ADLOG(@"拦截 AdMob 横幅"); }
+- (void)setHidden:(BOOL)hidden { %orig(YES); }
+%end
+
+%hook GADInterstitial
+- (void)loadRequest:(id)request { ADLOG(@"拦截 AdMob 插屏"); }
+%end
+
+%hook GADInterstitialAd
++ (void)loadAdWithRequest:(id)request completionHandler:(id)handler { ADLOG(@"拦截 AdMob 插屏加载"); }
+%end
+
+%hook GADRewardedAd
++ (void)loadAdWithRequest:(id)request completionHandler:(id)handler {
+    if (kBlockReward) { ADLOG(@"拦截 AdMob 激励视频"); return; }
+    %orig;
+}
+%end
+
+%hook GADNativeAdLoader
+- (void)loadAdWithRequest:(id)request { if (kBlockView) { ADLOG(@"拦截 AdMob 原生广告"); return; } %orig; }
+%end
+
+%hook BUNativeExpressSplashView
+- (void)loadAdData { if (kBlockSplash) { ADLOG(@"拦截穿山甲开屏"); return; } %orig; }
+%end
+
+%hook BUBannerAdView
+- (void)loadAdData { ADLOG(@"拦截穿山甲横幅"); }
+%end
+
+%hook BUNativeExpressBannerView
+- (void)loadAdData { ADLOG(@"拦截穿山甲原生横幅"); }
+%end
+
+%hook BUNativeExpressAdView
+- (void)loadAdData { ADLOG(@"拦截穿山甲原生广告"); }
+%end
+
+%hook BUNativeExpressRewardedVideoAd
+- (void)loadAdData { if (kBlockReward) { ADLOG(@"拦截穿山甲激励视频"); return; } %orig; }
+%end
+
+%hook BUFullscreenVideoAd
+- (void)loadAdData { ADLOG(@"拦截穿山甲全屏视频"); }
+%end
+
+%hook GDTUnifiedBannerView
+- (void)loadAd { ADLOG(@"拦截优量汇横幅"); }
+%end
+
+%hook GDTNativeExpressAd
+- (void)loadAd:(NSInteger)n { ADLOG(@"拦截优量汇原生广告"); }
+%end
+
+%hook GDTUnifiedInterstitialAd
+- (void)loadAd { ADLOG(@"拦截优量汇插屏"); }
+%end
+
+%hook GDTRewardVideoAd
+- (void)loadAd { if (kBlockReward) { ADLOG(@"拦截优量汇激励视频"); return; } %orig; }
+%end
+
+%hook GDTSplashAd
+- (id)initWithAppId:(id)appId placementId:(id)pid delegate:(id)delegate window:(id)window {
+    if (kBlockSplash) { ADLOG(@"拦截优量汇开屏"); return nil; }
+    return %orig;
+}
+%end
+
+%hook BaiduMobAdView
+- (void)start { ADLOG(@"拦截百度横幅"); }
+%end
+
+%hook BaiduMobAdInterstitial
+- (void)load { ADLOG(@"拦截百度插屏"); }
+%end
+
+%hook BaiduMobAdSplash
+- (void)loadAndDisplayUsingKeyWindow:(id)window {
+    if (kBlockSplash) { ADLOG(@"拦截百度开屏"); return; }
+    %orig;
+}
+%end
+
+%hook MTGBannerAdView
+- (void)loadAd { ADLOG(@"拦截 Mintegral 横幅"); }
+%end
+
+%hook MTGInterstitialAd
+- (void)loadAd { ADLOG(@"拦截 Mintegral 插屏"); }
+%end
+
+%hook MTGRewardAd
+- (void)loadAdWithPlacementId:(id)pid { if (kBlockReward) { ADLOG(@"拦截 Mintegral 激励"); return; } %orig; }
+%end
+
+%hook MTGSplashAd
+- (void)loadAd { if (kBlockSplash) { ADLOG(@"拦截 Mintegral 开屏"); return; } %orig; }
+%end
+
+%hook IMBanner
+- (void)load { ADLOG(@"拦截 Inmobi 横幅"); }
+%end
+
+%hook IMInterstitial
+- (void)loadAd { ADLOG(@"拦截 Inmobi 插屏"); }
+%end
+
+%hook IMNative
+- (void)loadAd { ADLOG(@"拦截 Inmobi 原生"); }
+%end
+
+%hook IMRewardedAd
+- (void)loadAd { if (kBlockReward) { ADLOG(@"拦截 Inmobi 激励"); return; } %orig; }
+%end
+
+%hook FBAdView
+- (void)loadAd { ADLOG(@"拦截 Facebook 横幅"); }
+%end
+
+%hook FBInterstitialAd
+- (void)loadAd { ADLOG(@"拦截 Facebook 插屏"); }
+%end
+
+%hook FBRewardedVideoAd
+- (void)loadAd { if (kBlockReward) { ADLOG(@"拦截 Facebook 激励"); return; } %orig; }
+%end
+
+%hook FBNativeAd
+- (void)loadAd { ADLOG(@"拦截 Facebook 原生"); }
+%end
+
+%hook ALAdView
+- (void)loadNextAd { ADLOG(@"拦截 AppLovin 横幅"); }
+%end
+
+%hook ALInterstitialAd
+- (void)loadAd { ADLOG(@"拦截 AppLovin 插屏"); }
+%end
+
+%hook ALRewardedAd
+- (void)loadAd { if (kBlockReward) { ADLOG(@"拦截 AppLovin 激励"); return; } %orig; }
+%end
+
+%hook VungleAd
+- (void)loadAd { ADLOG(@"拦截 Vungle 广告"); }
+%end
+
+%hook WindBannerAd
+- (void)loadAd { ADLOG(@"拦截 Sigmob 横幅"); }
+%end
+
+%hook WindInterstitialAd
+- (void)loadAd { ADLOG(@"拦截 Sigmob 插屏"); }
+%end
+
+%hook KSAdBannerView
+- (void)loadAdData { ADLOG(@"拦截快手横幅"); }
+%end
+
+%hook KSAdSplashAd
+- (void)loadAdData { if (kBlockSplash) { ADLOG(@"拦截快手开屏"); return; } %orig; }
+%end
+
+%hook QADView
+- (void)start { ADLOG(@"拦截 360 广告"); }
+%end
+
+/* ==========================================================================
+ * 2) 通用视图拦截：任何广告 view 都不加入界面（覆盖私有 / 未知 SDK）
+ * ========================================================================== */
+%hook UIView
+- (void)addSubview:(UIView *)view {
+    if (ABShouldHideAdView(view)) return;
+    %orig;
+}
+- (void)insertSubview:(UIView *)view atIndex:(NSInteger)idx {
+    if (ABShouldHideAdView(view)) return;
+    %orig;
+}
+- (void)insertSubview:(UIView *)view aboveSubview:(UIView *)sibling {
+    if (ABShouldHideAdView(view)) return;
+    %orig;
+}
+- (void)insertSubview:(UIView *)view belowSubview:(UIView *)sibling {
+    if (ABShouldHideAdView(view)) return;
+    %orig;
+}
+- (void)bringSubviewToFront:(UIView *)view {
+    if (ABShouldHideAdView(view)) { if ([view respondsToSelector:@selector(setHidden:)]) [view setHidden:YES]; return; }
+    %orig;
+}
+%end
+
+/* ==========================================================================
+ * 3) 网络层拦截：广告请求直接不发出
+ * ========================================================================== */
+%hook NSURLSession
+- (id)dataTaskWithRequest:(NSURLRequest *)request {
+    if (ABIsAdURL(request)) { ADLOG(@"拦截广告请求 %@", request.URL.absoluteString); return %orig(ABBlankRequest()); }
+    return %orig;
+}
+- (id)dataTaskWithURL:(NSURL *)url {
+    if (ABIsAdURL(url)) { ADLOG(@"拦截广告请求 %@", url.absoluteString); return %orig([NSURL URLWithString:kAdBlankURL]); }
+    return %orig;
+}
+- (id)dataTaskWithRequest:(NSURLRequest *)request completionHandler:(id)handler {
+    if (ABIsAdURL(request)) { ADLOG(@"拦截广告请求 %@", request.URL.absoluteString); return %orig(ABBlankRequest(), handler); }
+    return %orig;
+}
+- (id)dataTaskWithURL:(NSURL *)url completionHandler:(id)handler {
+    if (ABIsAdURL(url)) { ADLOG(@"拦截广告请求 %@", url.absoluteString); return %orig([NSURL URLWithString:kAdBlankURL], handler); }
+    return %orig;
+}
+%end
+
+%hook NSURLConnection
++ (void)sendAsynchronousRequest:(NSURLRequest *)request queue:(NSOperationQueue *)queue completionHandler:(id)handler {
+    if (ABIsAdURL(request)) { ADLOG(@"拦截 NSURLConnection 广告请求"); return; }
+    %orig;
+}
++ (NSData *)sendSynchronousRequest:(NSURLRequest *)request returningResponse:(id *)response error:(NSError **)error {
+    if (ABIsAdURL(request)) { ADLOG(@"拦截同步广告请求"); return [NSData data]; }
+    return %orig;
+}
+%end
+
+/* ==========================================================================
+ * 4) WebView 拦截：页面里的广告 iframe / 脚本
+ * ========================================================================== */
+%hook WKWebView
+- (void)loadRequest:(NSURLRequest *)request {
+    if (kBlockWeb && ABIsAdURL(request)) { ADLOG(@"拦截 WKWebView 广告 %@", request.URL.absoluteString); return; }
+    %orig;
+}
+%end
+
+%hook UIWebView
+- (void)loadRequest:(NSURLRequest *)request {
+    if (kBlockWeb && ABIsAdURL(request)) { ADLOG(@"拦截 UIWebView 广告 %@", request.URL.absoluteString); return; }
+    %orig;
+}
+%end

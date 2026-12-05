@@ -1,0 +1,5 @@
+Package: com.local.adblock
+Name: AdBlock
+Version: 1.0.0
+Architecture: iphoneos-arm
+Description: 全平台去广告插件，覆盖 AdMob/穿山甲/优量汇/百度/快手/Mintegral/Inmobi/Facebook/AppLovin/Vungle/Sigmob/360 广告 SDK，并拦截 NSURLSession/NSURLConnection 广告请求与 WebView 广告页面。自包含 Objective-C dylib，不依赖 Substrate/越狱环境；支持 AdBlockConfig.json 按 App 配置开关、自定义类名与 URL 关键词。

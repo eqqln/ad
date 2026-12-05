@@ -1,0 +1,423 @@
+/* ============================================================================
+ * AntiCrash — 超级防闪退插件
+ * ----------------------------------------------------------------------------
+ * 目标：解决「打开就闪退」这一大类问题。
+ *
+ * 闪退的根因通常不是「随机崩溃」，而是下面几类：
+ *   1) App 检测到越狱 / 注入 / 重签名环境后，主动调用 exit / abort / raise 自杀；
+ *   2) App 检测到调试器（ptrace / sysctl P_TRACED）后自杀；
+ *   3) 启动时未捕获的 NSException（字典/数组越界、KVC 未定义键、断言失败）；
+ *   4) 资源缺失导致 Foundation 抛异常；
+ *   5) 配置文件路径不存在或格式不对，App 自己 raise。
+ *
+ * 本插件按「先断根因，再兜底」的顺序防护，全部开关可在后台按 App 单独配置：
+ *   网站写入 IPA 内的 anticrashConfig.json → 运行时读取覆盖下面的默认值。
+ *
+ * 说明（重要）：
+ *   - 对「主动自杀型闪退」效果最好，能真正做到打开不闪。
+ *   - 对「硬件级 SIGSEGV（野指针 / 内存踩踏）」无法安全恢复：
+ *     指令已经执行坏了，继续跑只会产生更多不可预期行为。这一类只能定位修复。
+ *   - 本插件不会修改主二进制结构，只做运行时 hook，注入 IPA 即可生效。
+ *
+ * 编译：Mac + Theos，产出 arm64 dylib
+ * ========================================================================== */
+
+#import <UIKit/UIKit.h>
+#import <Foundation/Foundation.h>
+#import <substrate.h>
+#import <signal.h>
+#import <dlfcn.h>
+#import <unistd.h>
+#import <sys/types.h>
+#import <sys/stat.h>
+#import <sys/sysctl.h>
+#import <stdarg.h>
+#import <string.h>
+#import <stdlib.h>
+#import <stdio.h>
+
+/* ---------- 默认开关（网站 anticrashConfig.json 可逐项覆盖） ---------- */
+static BOOL gSwallowNSException = YES;   // 吞掉未捕获 NSException 与 raise
+static BOOL gBlockJailbreak     = YES;   // 绕过越狱/注入环境检测
+static BOOL gBlockDebugger      = YES;   // 绕过 ptrace / sysctl 调试检测
+static BOOL gBlockSuicide       = YES;   // 拦截 exit/abort/raise/kill 主动自杀
+static BOOL gSafeCollections    = YES;   // 数组越界 / 字典 nil 键保护
+static BOOL gSafeKVC            = YES;   // KVC 异常保护
+static BOOL gSuppressAsserts    = YES;   // 抑制 NSAssertionHandler 断言
+static BOOL gLogEnabled         = NO;    // 是否 NSLog 记录（调试用）
+/* ---------------------------------------------------------------------- */
+
+#define ACLog(fmt, ...) do { if (gLogEnabled) NSLog(@"[AntiCrash] " fmt, ##__VA_ARGS__); } while (0)
+
+/* ---------- 越狱 / 注入特征路径 ---------- */
+static NSArray *ACJBPaths(void) {
+    static NSArray *paths = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        paths = @[
+            @"/Applications/Cydia.app", @"/Applications/Sileo.app",
+            @"/Applications/Zebra.app", @"/Applications/Substitute.app",
+            @"/Library/MobileSubstrate/MobileSubstrate.dylib",
+            @"/Library/Substitution/Substitute.dylib",
+            @"/Library/LaunchDaemons/com.saurik.Cydia.Startup.plist",
+            @"/var/lib/dpkg", @"/private/var/lib/dpkg", @"/var/lib/apt",
+            @"/private/var/lib/apt", @"/var/cache/apt", @"/etc/apt",
+            @"/usr/sbin/sshd", @"/usr/bin/ssh", @"/bin/bash",
+            @"/var/stash", @"/var/jb", @"/private/var/jb", @"/opt/procursus",
+            @"/private/var/tmp/cydia.log", @"/var/mobile/Library/SBSettings",
+            @"/usr/libexec/sftp-server", @"/usr/bin/gdb", @"/usr/bin/ldid"
+        ];
+    });
+    return paths;
+}
+
+static BOOL ACIsJBPath(NSString *path) {
+    if (!gBlockJailbreak || path.length == 0) return NO;
+    for (NSString *p in ACJBPaths()) {
+        if ([path hasPrefix:p] || [path rangeOfString:p].location != NSNotFound) return YES;
+    }
+    return NO;
+}
+
+static BOOL ACIsJBPathUTF8(const char *path) {
+    if (!gBlockJailbreak || !path) return NO;
+    NSString *s = [NSString stringWithUTF8String:path];
+    return ACIsJBPath(s);
+}
+
+static BOOL ACIsJBScheme(NSString *scheme) {
+    if (!gBlockJailbreak || scheme.length == 0) return NO;
+    static NSArray *schemes = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        schemes = @[@"cydia", @"sileo", @"zbra", @"apt", @"filza", @"ices",
+                    @"installer", @"undecimus", @"chimera", @"saigon", @"meridian"];
+    });
+    return [schemes containsObject:scheme.lowercaseString];
+}
+
+/* ---------- 读取网站写入的配置 ---------- */
+static void ACLoadConfig(void) {
+    NSString *path = [[NSBundle mainBundle] pathForResource:@"anticrashConfig" ofType:@"json"];
+    NSData *data = path ? [NSData dataWithContentsOfFile:path] : nil;
+    NSDictionary *cfg = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    if (![cfg isKindOfClass:[NSDictionary class]]) return;
+
+    if (cfg[@"swallow_ns_exception"]) gSwallowNSException = [cfg[@"swallow_ns_exception"] boolValue];
+    if (cfg[@"block_jailbreak"])     gBlockJailbreak     = [cfg[@"block_jailbreak"] boolValue];
+    if (cfg[@"block_debugger"])      gBlockDebugger      = [cfg[@"block_debugger"] boolValue];
+    if (cfg[@"block_suicide"])       gBlockSuicide       = [cfg[@"block_suicide"] boolValue];
+    if (cfg[@"safe_collections"])    gSafeCollections    = [cfg[@"safe_collections"] boolValue];
+    if (cfg[@"safe_kvc"])            gSafeKVC            = [cfg[@"safe_kvc"] boolValue];
+    if (cfg[@"suppress_asserts"])    gSuppressAsserts    = [cfg[@"suppress_asserts"] boolValue];
+    if (cfg[@"log"])                 gLogEnabled         = [cfg[@"log"] boolValue];
+}
+
+/* ==========================================================================
+ * 1. 拦截「主动自杀」：exit / abort / raise / kill
+ *    绝大多数「打开就闪退」的 App 都是检测后自己调这些函数死的。
+ * ========================================================================== */
+static void (*orig_exit)(int);
+static void AC_exit(int code) {
+    if (gBlockSuicide) { ACLog(@"拦截 exit(%d)", code); return; }
+    orig_exit(code);
+}
+
+static void (*orig__exit)(int);
+static void AC__exit(int code) {
+    if (gBlockSuicide) { ACLog(@"拦截 _exit(%d)", code); return; }
+    orig__exit(code);
+}
+
+static void (*orig_abort)(void);
+static void AC_abort(void) {
+    if (gBlockSuicide) { ACLog(@"拦截 abort()"); return; }
+    orig_abort();
+}
+
+static int (*orig_raise)(int);
+static int AC_raise(int sig) {
+    if (gBlockSuicide) { ACLog(@"拦截 raise(%d)", sig); return 0; }
+    return orig_raise(sig);
+}
+
+static int (*orig_kill)(pid_t, int);
+static int AC_kill(pid_t pid, int sig) {
+    if (gBlockSuicide && (pid == getpid() || pid == -1 || pid == 0)) {
+        ACLog(@"拦截 kill(%d, %d)", pid, sig);
+        return 0;
+    }
+    return orig_kill(pid, sig);
+}
+
+/* ==========================================================================
+ * 2. 绕过反调试：ptrace / sysctl(P_TRACED)
+ * ========================================================================== */
+extern int ptrace(int request, pid_t pid, caddr_t addr, int data);
+
+static int (*orig_ptrace)(int, pid_t, caddr_t, int);
+static int AC_ptrace(int request, pid_t pid, caddr_t addr, int data) {
+    if (gBlockDebugger && (request == 31 /* PT_DENY_ATTACH */ || request == 10 /* PT_ATTACH */)) {
+        ACLog(@"拦截 ptrace(%d)", request);
+        return 0;
+    }
+    return orig_ptrace ? orig_ptrace(request, pid, addr, data) : 0;
+}
+
+static int (*orig_sysctl)(int *, u_int, void *, size_t *, void *, size_t);
+static int AC_sysctl(int *name, u_int namelen, void *oldp, size_t *oldlenp, void *newp, size_t newlen) {
+    int r = orig_sysctl ? orig_sysctl(name, namelen, oldp, oldlenp, newp, newlen) : -1;
+    if (gBlockDebugger && r == 0 && oldp && namelen >= 4 &&
+        name[0] == CTL_KERN && name[1] == KERN_PROC) {
+        if (name[2] == KERN_PROC_PID && oldlenp && *oldlenp >= sizeof(struct kinfo_proc)) {
+            ((struct kinfo_proc *)oldp)->kp_proc.p_flag &= ~P_TRACED;
+        } else if (name[2] == KERN_PROC_ALL && oldlenp) {
+            struct kinfo_proc *list = (struct kinfo_proc *)oldp;
+            size_t n = *oldlenp / sizeof(struct kinfo_proc);
+            for (size_t i = 0; i < n; i++) list[i].kp_proc.p_flag &= ~P_TRACED;
+        }
+    }
+    return r;
+}
+
+/* ==========================================================================
+ * 3. 绕过越狱/注入检测：文件访问类 C 函数
+ * ========================================================================== */
+static FILE *(*orig_fopen)(const char *, const char *);
+static FILE *AC_fopen(const char *path, const char *mode) {
+    if (ACIsJBPathUTF8(path)) return NULL;
+    return orig_fopen(path, mode);
+}
+
+static int (*orig_access)(const char *, int);
+static int AC_access(const char *path, int mode) {
+    if (ACIsJBPathUTF8(path)) return -1;
+    return orig_access(path, mode);
+}
+
+static int (*orig_stat)(const char *, struct stat *);
+static int AC_stat(const char *path, struct stat *buf) {
+    if (ACIsJBPathUTF8(path)) return -1;
+    return orig_stat(path, buf);
+}
+
+static void *(*orig_dlopen)(const char *, int);
+static void *AC_dlopen(const char *path, int mode) {
+    if (ACIsJBPathUTF8(path)) return NULL;
+    return orig_dlopen(path, mode);
+}
+
+static int (*orig_system)(const char *);
+static int AC_system(const char *cmd) {
+    if (gBlockJailbreak && cmd &&
+        (strstr(cmd, "sshd") || strstr(cmd, "dpkg") || strstr(cmd, "apt") ||
+         strstr(cmd, "cydia") || strstr(cmd, "sileo"))) return -1;
+    return orig_system(cmd);
+}
+
+/* ==========================================================================
+ * 4. Foundation 层越狱检测绕过
+ * ========================================================================== */
+%hook NSFileManager
+- (BOOL)fileExistsAtPath:(NSString *)path {
+    if (ACIsJBPath(path)) return NO;
+    return %orig;
+}
+- (BOOL)fileExistsAtPath:(NSString *)path isDirectory:(BOOL *)isDirectory {
+    if (ACIsJBPath(path)) { if (isDirectory) *isDirectory = NO; return NO; }
+    return %orig;
+}
+- (BOOL)isReadableFileAtPath:(NSString *)path {
+    if (ACIsJBPath(path)) return NO;
+    return %orig;
+}
+- (BOOL)isWritableFileAtPath:(NSString *)path {
+    if (ACIsJBPath(path)) return NO;
+    return %orig;
+}
+- (BOOL)isExecutableFileAtPath:(NSString *)path {
+    if (ACIsJBPath(path)) return NO;
+    return %orig;
+}
+%end
+
+%hook UIApplication
+- (BOOL)canOpenURL:(NSURL *)url {
+    if (ACIsJBScheme(url.scheme)) return NO;
+    return %orig;
+}
+%end
+
+%hook NSString
+- (BOOL)writeToFile:(NSString *)path atomically:(BOOL)useAuxiliaryFile encoding:(NSStringEncoding)enc error:(NSError **)error {
+    if (ACIsJBPath(path)) {
+        if (error) *error = [NSError errorWithDomain:@"NSCocoaErrorDomain" code:513 userInfo:nil];
+        return NO;
+    }
+    return %orig;
+}
+%end
+
+/* ==========================================================================
+ * 5. 异常兜底：吞掉会直接导致闪退的 NSException
+ * ========================================================================== */
+%hook NSException
++ (void)raise:(NSString *)name format:(NSString *)format arguments:(va_list)argList {
+    if (gSwallowNSException) {
+        ACLog(@"吞掉异常 raise: %@", name);
+        return;
+    }
+    %orig;
+}
+- (void)raise {
+    if (gSwallowNSException) {
+        ACLog(@"吞掉异常 raise: %@", self.name);
+        return;
+    }
+    %orig;
+}
+%end
+
+static void ACUncaughtHandler(NSException *exception) {
+    ACLog(@"未捕获异常（已记录，无法安全继续）: %@ - %@", exception.name, exception.reason);
+}
+
+/* ==========================================================================
+ * 6. 集合 / 字符串越界保护
+ * ========================================================================== */
+%hook NSArray
+- (id)objectAtIndex:(NSUInteger)index {
+    if (gSafeCollections && index >= [self count]) { ACLog(@"数组越界已拦截"); return nil; }
+    return %orig;
+}
+- (id)objectAtIndexedSubscript:(NSUInteger)index {
+    if (gSafeCollections && index >= [self count]) return nil;
+    return %orig;
+}
+%end
+
+%hook NSMutableArray
+- (id)objectAtIndex:(NSUInteger)index {
+    if (gSafeCollections && index >= [self count]) return nil;
+    return %orig;
+}
+- (void)removeObjectAtIndex:(NSUInteger)index {
+    if (gSafeCollections && index >= [self count]) return;
+    %orig;
+}
+- (void)insertObject:(id)obj atIndex:(NSUInteger)index {
+    if (gSafeCollections && index > [self count]) return;
+    %orig;
+}
+- (void)replaceObjectAtIndex:(NSUInteger)index withObject:(id)obj {
+    if (gSafeCollections && index >= [self count]) return;
+    %orig;
+}
+%end
+
+%hook NSDictionary
+- (id)objectForKey:(id)key {
+    if (gSafeCollections && key == nil) return nil;
+    return %orig;
+}
+- (id)objectForKeyedSubscript:(id)key {
+    if (gSafeCollections && key == nil) return nil;
+    return %orig;
+}
+%end
+
+%hook NSMutableDictionary
+- (void)setObject:(id)obj forKey:(id)key {
+    if (gSafeCollections && key == nil) return;
+    if (gSafeCollections && obj == nil) { [self removeObjectForKey:key]; return; }
+    %orig;
+}
+- (void)removeObjectForKey:(id)key {
+    if (gSafeCollections && key == nil) return;
+    %orig;
+}
+%end
+
+%hook NSString
+- (NSString *)substringFromIndex:(NSUInteger)from {
+    if (gSafeCollections && from > [self length]) return @"";
+    return %orig;
+}
+- (NSString *)substringToIndex:(NSUInteger)to {
+    if (gSafeCollections && to > [self length]) return self;
+    return %orig;
+}
+- (NSString *)substringWithRange:(NSRange)range {
+    if (gSafeCollections && (range.location == NSNotFound || NSMaxRange(range) > [self length])) return @"";
+    return %orig;
+}
+- (unichar)characterAtIndex:(NSUInteger)index {
+    if (gSafeCollections && index >= [self length]) return 0;
+    return %orig;
+}
+%end
+
+/* ==========================================================================
+ * 7. KVC 异常保护
+ * ========================================================================== */
+%hook NSObject
+- (void)setValue:(id)value forKey:(NSString *)key {
+    if (!gSafeKVC) { %orig; return; }
+    @try { %orig; }
+    @catch (NSException *e) { ACLog(@"KVC 异常已抑制: %@", e.reason); }
+}
+- (id)valueForKey:(NSString *)key {
+    if (!gSafeKVC) return %orig;
+    @try { return %orig; }
+    @catch (NSException *e) { ACLog(@"KVC 异常已抑制: %@", e.reason); return nil; }
+}
+%end
+
+/* ==========================================================================
+ * 8. 断言抑制：自定义 NSAssertionHandler，只记日志不杀进程
+ * ========================================================================== */
+@interface ACAssertionHandler : NSAssertionHandler
+@end
+@implementation ACAssertionHandler
+- (void)handleFailureInMethod:(SEL)selector object:(id)object file:(NSString *)fileName lineNumber:(NSInteger)line description:(NSString *)format, ... {
+    ACLog(@"断言已抑制: %@", NSStringFromSelector(selector));
+}
+- (void)handleFailureInFunction:(NSString *)functionName file:(NSString *)fileName lineNumber:(NSInteger)line description:(NSString *)format, ... {
+    ACLog(@"断言已抑制: %@", functionName);
+}
+@end
+
+/* ==========================================================================
+ * 安装：C 函数 hook + 配置加载 + 异常处理器
+ * ========================================================================== */
+%ctor {
+    @autoreleasepool {
+        ACLoadConfig();
+
+        NSSetUncaughtExceptionHandler(&ACUncaughtHandler);
+
+        MSHookFunction((void *)exit,   (void *)AC_exit,   (void **)&orig_exit);
+        MSHookFunction((void *)_exit,  (void *)AC__exit,  (void **)&orig__exit);
+        MSHookFunction((void *)abort,  (void *)AC_abort,  (void **)&orig_abort);
+        MSHookFunction((void *)raise,  (void *)AC_raise,  (void **)&orig_raise);
+        MSHookFunction((void *)kill,   (void *)AC_kill,   (void **)&orig_kill);
+
+        MSHookFunction((void *)ptrace, (void *)AC_ptrace, (void **)&orig_ptrace);
+        MSHookFunction((void *)sysctl, (void *)AC_sysctl, (void **)&orig_sysctl);
+
+        MSHookFunction((void *)fopen,  (void *)AC_fopen,  (void **)&orig_fopen);
+        MSHookFunction((void *)access, (void *)AC_access, (void **)&orig_access);
+        MSHookFunction((void *)stat,   (void *)AC_stat,   (void **)&orig_stat);
+        MSHookFunction((void *)dlopen, (void *)AC_dlopen, (void **)&orig_dlopen);
+        MSHookFunction((void *)system, (void *)AC_system, (void **)&orig_system);
+
+        if (gSuppressAsserts) {
+            NSMutableDictionary *td = [[NSThread currentThread] threadDictionary];
+            if (![td objectForKey:@"NSAssertionHandler"]) {
+                [td setObject:[[ACAssertionHandler alloc] init] forKey:@"NSAssertionHandler"];
+            }
+        }
+
+        ACLog(@"AntiCrash 已加载");
+    }
+}

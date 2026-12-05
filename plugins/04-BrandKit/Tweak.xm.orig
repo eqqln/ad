@@ -1,0 +1,93 @@
+/* ============================================================================
+ * BrandKit — 品牌建设 / 域名改写插件
+ * 功能：运行时统一改写 App 内的域名、品牌名、显示名，无需改二进制字节。
+ * 配置：从 IPA 内 BrandKitConfig.json 读取（由授权中心按每个 App 写入）
+ * 编译：Mac + Theos，产出 arm64 dylib
+ * ========================================================================== */
+
+#import <UIKit/UIKit.h>
+
+// ---------- 默认值（网站写入的配置会覆盖） ----------
+#define OLD_DOMAIN      @"source-domain.com"
+#define NEW_DOMAIN      @"yourdomain.com"
+#define OLD_BRAND       @"SourceBrand"
+#define NEW_BRAND       @"YourBrand"
+#define KW_REWRITE      YES
+// ------------------------------------------------
+
+static NSString *gOldDomain = OLD_DOMAIN;
+static NSString *gNewDomain = NEW_DOMAIN;
+static NSString *gOldBrand = OLD_BRAND;
+static NSString *gNewBrand = NEW_BRAND;
+static NSString *gDisplayName = @"";
+static BOOL gRewrite = KW_REWRITE;
+
+static NSString *safeStr(id v, NSString *def) {
+    return ([v isKindOfClass:[NSString class]] && [(NSString *)v length]) ? (NSString *)v : def;
+}
+
+%ctor {
+    @autoreleasepool {
+        NSString *path = [[NSBundle mainBundle] pathForResource:@"BrandKitConfig" ofType:@"json"];
+        if (path) {
+            NSData *data = [NSData dataWithContentsOfFile:path];
+            NSDictionary *cfg = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+            if ([cfg isKindOfClass:[NSDictionary class]]) {
+                if (cfg[@"domain"]) gNewDomain = safeStr(cfg[@"domain"], gNewDomain);
+                if (cfg[@"brand_name"]) gNewBrand = safeStr(cfg[@"brand_name"], gNewBrand);
+                if (cfg[@"display_name"]) gDisplayName = safeStr(cfg[@"display_name"], gDisplayName);
+                if (cfg[@"enable"]) gRewrite = [cfg[@"enable"] boolValue];
+            }
+        }
+    }
+}
+
+static NSString *rewriteURL(NSString *s) {
+    if (!s || !gRewrite) return s;
+    NSString *r = [s stringByReplacingOccurrencesOfString:gOldDomain withString:gNewDomain options:NSCaseInsensitiveSearch range:NSMakeRange(0, s.length)];
+    if ([gOldBrand length]) r = [r stringByReplacingOccurrencesOfString:gOldBrand withString:gNewBrand];
+    return r;
+}
+
+/* ---------- 1) 改写 NSURL 请求地址 ---------- */
+%hook NSURL
++ (instancetype)URLWithString:(NSString *)URLString {
+    return %orig(rewriteURL(URLString));
+}
+- (instancetype)initWithString:(NSString *)URLString {
+    return %orig(rewriteURL(URLString));
+}
+%end
+
+/* ---------- 2) 改写 NSURLRequest ---------- */
+%hook NSURLRequest
++ (instancetype)requestWithURL:(NSURL *)url {
+    NSString *s = url.absoluteString;
+    NSString *r = rewriteURL(s);
+    if (![r isEqualToString:s]) return %orig([NSURL URLWithString:r]);
+    return %orig;
+}
+%end
+
+/* ---------- 3) 改写 NSUserDefaults 里读到的品牌配置 ---------- */
+%hook NSUserDefaults
+- (NSString *)stringForKey:(NSString *)key {
+    NSString *v = %orig;
+    if ([v isKindOfClass:[NSString class]]) return rewriteURL(v);
+    return v;
+}
+%end
+
+/* ---------- 4) 拦截 CFBundleDisplayName，改 App 显示名 ---------- */
+%hook NSBundle
+- (NSDictionary *)infoDictionary {
+    NSMutableDictionary *d = [%orig mutableCopy];
+    if ([gDisplayName length]) {
+        d[@"CFBundleDisplayName"] = gDisplayName;
+        d[@"CFBundleName"] = gDisplayName;
+    } else if (d[@"CFBundleDisplayName"]) {
+        d[@"CFBundleDisplayName"] = gNewBrand;
+    }
+    return d;
+}
+%end

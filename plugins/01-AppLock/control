@@ -1,0 +1,6 @@
+Package: com.local.applock
+Name: AppLock
+Version: 1.0.0
+Architecture: iphoneos-arm
+Maintainer: local
+Description: App password lock, self-contained dylib (no Substrate/jailbreak dependency)

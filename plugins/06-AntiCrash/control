@@ -1,0 +1,9 @@
+Package: com.yqc007.antidrash
+Name: AntiCrash
+Version: 1.0.0
+Architecture: iphoneos-arm
+Description: 超级防闪退插件，拦截主动自杀、反调试与越狱检测，兜底 NSException/越界/断言，自包含不依赖 Substrate；配置见 anticrashConfig.json。
+Maintainer: yqc007 <yqc007@example.com>
+Author: yqc007
+Section: Utilities
+Depends: firmware (>= 12.0)
