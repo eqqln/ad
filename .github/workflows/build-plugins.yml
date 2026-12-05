@@ -1,0 +1,58 @@
+name: Build iOS Plugins
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+
+      - name: Build all plugins
+        run: |
+          chmod +x plugins/build-all.sh
+          bash plugins/build-all.sh
+
+      - name: Verify dylibs
+        run: |
+          echo "=== 产物 ==="
+          ls -lh release/*.dylib
+          echo "=== 架构 ==="
+          for f in release/*.dylib; do echo -n "$f: "; lipo -info "$f"; done
+          echo "=== 依赖检查（不应出现 substrate/substitute）==="
+          for f in release/*.dylib; do
+            echo "--- $f"
+            otool -L "$f" | grep -iE 'substrate|substitute|libwz' || echo "  clean (no jailbreak hook dependency)"
+          done
+
+      - name: Commit compiled dylibs
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f release/*.dylib
+          if git diff --cached --quiet; then
+            echo "无变化，跳过提交"
+          else
+            git commit -m "chore: update compiled dylibs [skip ci]"
+            git push origin HEAD:main
+          fi
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-plugin-dylibs
+          path: release/*.dylib
+          if-no-files-found: error
