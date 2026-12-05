@@ -15,6 +15,7 @@
 #import <arpa/inet.h>
 #import <mach/mach.h>
 #import <SystemConfiguration/SystemConfiguration.h>
+#import <CFNetwork/CFNetwork.h>
 #import "../fishhook/fishhook.h"
 #import "../Hooking.h"
 
@@ -63,9 +64,15 @@ static BOOL isFrida(void) {
 }
 
 static BOOL isProxy(void) {
-    /* SystemConfiguration 等价于 CFNetworkCopySystemProxySettings，但链接更明确 */
-    NSDictionary *p = CFBridgingRelease(SCDynamicStoreCopyProxies(NULL));
-    return ([p[@"HTTPEnable"] boolValue] || [p[@"HTTPSEnable"] boolValue] || [p[@"SOCKSEnable"] boolValue]);
+    /* CFNetworkCopySystemProxySettings 在 iOS 上可用（SCDynamicStoreCopyProxies 不可用） */
+    CFDictionaryRef dict = CFNetworkCopySystemProxySettings();
+    if (!dict) return NO;
+    NSDictionary *p = CFBridgingRelease(dict);
+    if (![p isKindOfClass:[NSDictionary class]]) return NO;
+    NSNumber *http  = p[(__bridge NSString *)kCFNetworkProxiesHTTPEnable];
+    NSNumber *https = p[(__bridge NSString *)kCFNetworkProxiesHTTPSEnable];
+    NSNumber *socks = p[(__bridge NSString *)kCFNetworkProxiesSOCKSEnable];
+    return (http.boolValue || https.boolValue || socks.boolValue);
 }
 
 static BOOL isJailbroken(void) {

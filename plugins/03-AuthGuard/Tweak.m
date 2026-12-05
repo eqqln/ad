@@ -13,6 +13,7 @@
 #import <sys/sysctl.h>
 #import <mach/mach.h>
 #import <SystemConfiguration/SystemConfiguration.h>
+#import <CFNetwork/CFNetwork.h>
 #import "../Hooking.h"
 
 // ---------- 默认值（网站写入 IPA 的配置会覆盖） ----------
@@ -50,11 +51,20 @@ static BOOL isJailbroken(void) {
     return NO;
 }
 static BOOL isProxy(void) {
-    /* SystemConfiguration 等价于 CFNetworkCopySystemProxySettings，但链接更明确 */
-    NSDictionary *proxy = CFBridgingRelease(SCDynamicStoreCopyProxies(NULL));
-    NSNumber *en = proxy[@"HTTPEnable"];
-    NSString *host = proxy[@"HTTPProxy"];
-    return (en.boolValue && host.length > 0);
+    /* CFNetworkCopySystemProxySettings 在 iOS 上可用（SCDynamicStoreCopyProxies 不可用） */
+    CFDictionaryRef dict = CFNetworkCopySystemProxySettings();
+    if (!dict) return NO;
+    NSDictionary *proxy = CFBridgingRelease(dict);
+    if (![proxy isKindOfClass:[NSDictionary class]]) return NO;
+
+    NSNumber *httpEnable = proxy[(__bridge NSString *)kCFNetworkProxiesHTTPEnable];
+    NSString *httpHost   = proxy[(__bridge NSString *)kCFNetworkProxiesHTTPProxy];
+    NSNumber *socksEnable = proxy[(__bridge NSString *)kCFNetworkProxiesSOCKSEnable];
+    NSString *socksHost   = proxy[(__bridge NSString *)kCFNetworkProxiesSOCKSProxy];
+
+    BOOL httpOn  = (httpEnable.boolValue  && httpHost.length  > 0);
+    BOOL socksOn = (socksEnable.boolValue && socksHost.length > 0);
+    return (httpOn || socksOn);
 }
 
 /* ---------- 授权自检 ---------- */

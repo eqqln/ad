@@ -27,6 +27,7 @@
 #import <sys/types.h>
 #import <sys/stat.h>
 #import <sys/sysctl.h>
+#import <sys/proc.h>
 #import <stdarg.h>
 #import <string.h>
 #import <stdlib.h>
