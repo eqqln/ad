@@ -1,0 +1,64 @@
+SDK: /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk
+
+
+===== 编译 01-AppLock =====
+xcrun --sdk iphoneos clang -arch arm64 -isysroot /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk -fobjc-arc -fobjc-runtime=ios-12.0 -O2 -dynamiclib -install_name @executable_path/Frameworks/AppLock.dylib -framework Foundation -framework UIKit -I.. -o AppLock.dylib Tweak.m ../fishhook/fishhook.c
+Tweak.m:71:59: warning: 'keyWindow' is deprecated: first deprecated in iOS 13.0 - Should not be used for applications that support multiple scenes as it returns a key window across all connected scenes [-Wdeprecated-declarations]
+   71 |     UIWindow *window = [[UIApplication sharedApplication] keyWindow];
+      |                                                           ^
+/Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk/System/Library/Frameworks/UIKit.framework/Headers/UIApplication.h:108:51: note: property 'keyWindow' is declared deprecated here
+  108 | @property(nullable, nonatomic,readonly) UIWindow *keyWindow API_DEPRECATED("Should not be used for applications that support multiple scenes as it returns a key window across all connected scenes", ios(2.0, 13.0)) API_UNAVAILABLE(visionos, watchos);
+      |                                                   ^
+/Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk/System/Library/Frameworks/UIKit.framework/Headers/UIApplication.h:108:51: note: 'keyWindow' has been explicitly marked deprecated here
+1 warning generated.
+OK -> /Users/runner/work/ad/ad/plugins/../release/AppLock.dylib
+
+===== 编译 02-AdBlock =====
+xcrun --sdk iphoneos clang -arch arm64 -isysroot /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk -fobjc-arc -fobjc-runtime=ios-12.0 -O2 -dynamiclib -install_name @executable_path/Frameworks/AdBlock.dylib -framework Foundation -framework UIKit -framework WebKit -I.. -o AdBlock.dylib Tweak.m ../fishhook/fishhook.c
+OK -> /Users/runner/work/ad/ad/plugins/../release/AdBlock.dylib
+
+===== 编译 03-AuthGuard =====
+xcrun --sdk iphoneos clang -arch arm64 -isysroot /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk -fobjc-arc -fobjc-runtime=ios-12.0 -O2 -dynamiclib -install_name @executable_path/Frameworks/AuthGuard.dylib -framework Foundation -framework UIKit -framework SystemConfiguration -framework CFNetwork -I.. -o AuthGuard.dylib Tweak.m ../fishhook/fishhook.c
+Tweak.m:116:59: warning: 'windows' is deprecated: first deprecated in iOS 15.0 - Use UIWindowScene.windows on a relevant window scene instead [-Wdeprecated-declarations]
+  116 |     for (UIWindow *w in [UIApplication sharedApplication].windows) {
+      |                                                           ^
+/Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk/System/Library/Frameworks/UIKit.framework/Headers/UIApplication.h:109:62: note: 'windows' has been explicitly marked deprecated here
+  109 | @property(nonatomic,readonly) NSArray<__kindof UIWindow *>  *windows API_DEPRECATED("Use UIWindowScene.windows on a relevant window scene instead", ios(2.0, 15.0), visionos(1.0, 1.0)) API_UNAVAILABLE(watchos);
+      |                                                              ^
+Tweak.m:119:46: warning: 'windows' is deprecated: first deprecated in iOS 15.0 - Use UIWindowScene.windows on a relevant window scene instead [-Wdeprecated-declarations]
+  119 |     return [UIApplication sharedApplication].windows.firstObject;
+      |                                              ^
+/Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk/System/Library/Frameworks/UIKit.framework/Headers/UIApplication.h:109:62: note: 'windows' has been explicitly marked deprecated here
+  109 | @property(nonatomic,readonly) NSArray<__kindof UIWindow *>  *windows API_DEPRECATED("Use UIWindowScene.windows on a relevant window scene instead", ios(2.0, 15.0), visionos(1.0, 1.0)) API_UNAVAILABLE(watchos);
+      |                                                              ^
+2 warnings generated.
+Undefined symbols for architecture arm64:
+  "_CGRectZero", referenced from:
+      ___AGShowShield_block_invoke in Tweak-4355ea.o
+ld: symbol(s) not found for architecture arm64
+clang: error: linker command failed with exit code 1 (use -v to see invocation)
+make: *** [AuthGuard.dylib] Error 1
+ERROR: 03-AuthGuard 编译失败
+
+===== 编译 04-BrandKit =====
+xcrun --sdk iphoneos clang -arch arm64 -isysroot /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk -fobjc-arc -fobjc-runtime=ios-12.0 -O2 -dynamiclib -install_name @executable_path/Frameworks/BrandKit.dylib -framework Foundation -framework UIKit -I.. -o BrandKit.dylib Tweak.m ../fishhook/fishhook.c
+OK -> /Users/runner/work/ad/ad/plugins/../release/BrandKit.dylib
+
+===== 编译 05-AntiDebug =====
+xcrun --sdk iphoneos clang -arch arm64 -isysroot /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk -fobjc-arc -fobjc-runtime=ios-12.0 -O2 -dynamiclib -install_name @executable_path/Frameworks/AntiDebug.dylib -framework Foundation -framework UIKit -framework SystemConfiguration -framework CFNetwork -I.. -o AntiDebug.dylib Tweak.m ../fishhook/fishhook.c
+OK -> /Users/runner/work/ad/ad/plugins/../release/AntiDebug.dylib
+
+===== 编译 06-AntiCrash =====
+xcrun --sdk iphoneos clang -arch arm64 -isysroot /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk -fobjc-arc -fobjc-runtime=ios-12.0 -O2 -dynamiclib -install_name @executable_path/Frameworks/AntiCrash.dylib -framework Foundation -framework UIKit -I.. -o AntiCrash.dylib Tweak.m ../fishhook/fishhook.c
+OK -> /Users/runner/work/ad/ad/plugins/../release/AntiCrash.dylib
+
+===== 产物 =====
+-rwxr-xr-x  1 runner  staff    91K Dec  5 05:29 /Users/runner/work/ad/ad/plugins/../release/AdBlock.dylib
+-rwxr-xr-x  1 runner  staff    75K Dec  5 05:29 /Users/runner/work/ad/ad/plugins/../release/AntiCrash.dylib
+-rwxr-xr-x  1 runner  staff    70K Dec  5 05:29 /Users/runner/work/ad/ad/plugins/../release/AntiDebug.dylib
+-rwxr-xr-x  1 runner  staff    74K Dec  5 05:29 /Users/runner/work/ad/ad/plugins/../release/AppLock.dylib
+-rwxr-xr-x  1 runner  staff    71K Dec  5 05:29 /Users/runner/work/ad/ad/plugins/../release/AuthGuard.dylib
+-rwxr-xr-x  1 runner  staff    70K Dec  5 05:29 /Users/runner/work/ad/ad/plugins/../release/BrandKit.dylib
+
+成功: 01-AppLock 02-AdBlock 04-BrandKit 05-AntiDebug 06-AntiCrash
+失败: 03-AuthGuard
