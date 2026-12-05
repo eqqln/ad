@@ -10,7 +10,11 @@
 #import <sys/types.h>
 #import <sys/sysctl.h>
 #import <sys/socket.h>
-#import <sys/ptrace.h>
+/* iOS SDK 不提供 sys/ptrace.h，这里直接声明所需符号与常量 */
+#ifndef PT_DENY_ATTACH
+#define PT_DENY_ATTACH 31
+#endif
+extern int ptrace(int _request, pid_t _pid, caddr_t _addr, int _data);
 #import <netinet/in.h>
 #import <arpa/inet.h>
 #import <mach/mach.h>
@@ -69,9 +73,9 @@ static BOOL isProxy(void) {
     if (!dict) return NO;
     NSDictionary *p = CFBridgingRelease(dict);
     if (![p isKindOfClass:[NSDictionary class]]) return NO;
-    NSNumber *http  = p[(__bridge NSString *)kCFNetworkProxiesHTTPEnable];
-    NSNumber *https = p[(__bridge NSString *)kCFNetworkProxiesHTTPSEnable];
-    NSNumber *socks = p[(__bridge NSString *)kCFNetworkProxiesSOCKSEnable];
+    NSNumber *http  = p[@"HTTPEnable"];
+    NSNumber *https = p[@"HTTPSEnable"];
+    NSNumber *socks = p[@"SOCKSEnable"];
     return (http.boolValue || https.boolValue || socks.boolValue);
 }
 

@@ -59,8 +59,9 @@ static BOOL isProxy(void) {
 
     NSNumber *httpEnable = proxy[(__bridge NSString *)kCFNetworkProxiesHTTPEnable];
     NSString *httpHost   = proxy[(__bridge NSString *)kCFNetworkProxiesHTTPProxy];
-    NSNumber *socksEnable = proxy[(__bridge NSString *)kCFNetworkProxiesSOCKSEnable];
-    NSString *socksHost   = proxy[(__bridge NSString *)kCFNetworkProxiesSOCKSProxy];
+    /* SOCKS 相关常量在 iOS SDK 标记为不可用，这里用其真实字符串值读取 */
+    NSNumber *socksEnable = proxy[@"SOCKSEnable"];
+    NSString *socksHost   = proxy[@"SOCKSProxy"];
 
     BOOL httpOn  = (httpEnable.boolValue  && httpHost.length  > 0);
     BOOL socksOn = (socksEnable.boolValue && socksHost.length > 0);
