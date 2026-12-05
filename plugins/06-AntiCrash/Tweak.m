@@ -98,7 +98,7 @@ static BOOL ACIsJBScheme(NSString *scheme) {
 
 /* ---------- 读取网站写入的配置 ---------- */
 static void ACLoadConfig(void) {
-    NSString *path = [[NSBundle mainBundle] pathForResource:@"anticrashConfig" ofType:@"json"];
+    NSString *path = ABFindConfigJSON(@"AntiCrashConfig");
     NSData *data = path ? [NSData dataWithContentsOfFile:path] : nil;
     NSDictionary *cfg = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
     if (![cfg isKindOfClass:[NSDictionary class]]) return;

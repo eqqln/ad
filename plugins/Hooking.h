@@ -87,4 +87,27 @@ static inline BOOL ABRegisterMethod(const char *className, const char *selName,
 #define HKRegisterClass(className, selName, imp, types, orig) \
     ABRegisterMethod((className), (selName), (IMP)(imp), (types), (orig), YES)
 
+/*
+ * ABFindConfigJSON — 在 App 主 bundle 根目录按「大小写不敏感」查找配置。
+ * 网站注入时写入的文件名取自功能 key（如 adblockConfig.json），而插件里
+ * 习惯写 AdBlockConfig.json；这里统一做一次不区分大小写的兜底匹配。
+ * 用法：ABFindConfigJSON(@"AdBlockConfig")，找不到返回 nil。
+ */
+static inline NSString *ABFindConfigJSON(NSString *baseName) {
+    if (![baseName isKindOfClass:[NSString class]] || baseName.length == 0) return nil;
+    NSBundle *bundle = [NSBundle mainBundle];
+    NSString *direct = [bundle pathForResource:baseName ofType:@"json"];
+    if (direct) return direct;
+
+    NSString *want = [[baseName stringByAppendingPathExtension:@"json"] lowercaseString];
+    NSString *dir = [bundle bundlePath];
+    NSArray *items = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:nil];
+    for (NSString *name in items) {
+        if ([[name lowercaseString] isEqualToString:want]) {
+            return [dir stringByAppendingPathComponent:name];
+        }
+    }
+    return nil;
+}
+
 #endif /* AD_HOOKING_H */

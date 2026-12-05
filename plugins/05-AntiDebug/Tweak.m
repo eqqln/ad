@@ -23,19 +23,31 @@ extern int ptrace(int _request, pid_t _pid, caddr_t _addr, int _data);
 #import "../fishhook/fishhook.h"
 #import "../Hooking.h"
 
-// ---------- 可配置项 ----------
-#define KILL_ON_DETECT   NO     // ★ YES=检测到就直接退出；NO=仅记录日志
-#define CHECK_FRIDA      YES
-#define CHECK_PROXY      YES
-#define CHECK_JAILBREAK  YES
-#define CHECK_PTRACE     YES
-// --------------------------------
+// ---------- 可配置项（网站写入的 antidebugConfig.json 会覆盖） ----------
+static BOOL gKillOnDetect   = NO;    // YES=检测到就直接退出；NO=仅记录日志
+static BOOL gCheckFrida     = YES;
+static BOOL gCheckProxy     = YES;
+static BOOL gCheckJailbreak = YES;
+static BOOL gCheckPtrace    = YES;
+// ------------------------------------------------------------------------
 
 static void bail(NSString *reason) {
     NSLog(@"[AntiDebug] ⚠️ 风险: %@", reason);
-#if KILL_ON_DETECT
-    exit(0);
-#endif
+    if (gKillOnDetect) exit(0);
+}
+
+/* 读取网站按 App 单独写入的配置 */
+static void ADLoadConfig(void) {
+    NSString *path = ABFindConfigJSON(@"AntiDebugConfig");
+    if (!path) return;
+    NSData *data = [NSData dataWithContentsOfFile:path];
+    NSDictionary *cfg = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    if (![cfg isKindOfClass:[NSDictionary class]]) return;
+    if (cfg[@"kill_on_detect"])   gKillOnDetect   = [cfg[@"kill_on_detect"] boolValue];
+    if (cfg[@"check_frida"])      gCheckFrida     = [cfg[@"check_frida"] boolValue];
+    if (cfg[@"check_proxy"])      gCheckProxy     = [cfg[@"check_proxy"] boolValue];
+    if (cfg[@"check_jailbreak"])  gCheckJailbreak = [cfg[@"check_jailbreak"] boolValue];
+    if (cfg[@"check_ptrace"])     gCheckPtrace    = [cfg[@"check_ptrace"] boolValue];
 }
 
 static BOOL isFrida(void) {
@@ -106,15 +118,15 @@ static void HKUIApplicationApplicationDidFinishLaunching(id self, SEL _cmd, UIAp
         ((void (*)(id, SEL, UIApplication *))gOrigApplicationDidFinishLaunching)(self, _cmd, application);
     }
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        if (CHECK_PTRACE) {
+        if (gCheckPtrace) {
             // 检测自身是否被 tracer 附加
             struct kinfo_proc info; size_t sz = sizeof(info);
             int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()};
             if (sysctl(mib, 4, &info, &sz, NULL, 0) == 0 && (info.kp_proc.p_flag & P_TRACED)) bail(@"检测到调试器附加");
         }
-        if (CHECK_FRIDA && isFrida()) bail(@"检测到 Frida");
-        if (CHECK_PROXY && isProxy()) bail(@"检测到代理抓包");
-        if (CHECK_JAILBREAK && isJailbroken()) bail(@"检测到越狱环境");
+        if (gCheckFrida && isFrida()) bail(@"检测到 Frida");
+        if (gCheckProxy && isProxy()) bail(@"检测到代理抓包");
+        if (gCheckJailbreak && isJailbroken()) bail(@"检测到越狱环境");
     });
 }
 
@@ -122,6 +134,8 @@ static void HKUIApplicationApplicationDidFinishLaunching(id self, SEL _cmd, UIAp
 
 __attribute__((constructor)) static void AntiDebugInit(void) {
     @autoreleasepool {
+        ADLoadConfig();
+
         // C 函数 hook：用 fishhook 重新绑定 ptrace
         struct rebinding ptraceRebinding = {
             "ptrace",

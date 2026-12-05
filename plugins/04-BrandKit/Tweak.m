@@ -108,7 +108,7 @@ static NSDictionary *HKNSBundleInfoDictionary(id self, SEL _cmd) {
 
 __attribute__((constructor)) static void BrandKitInit(void) {
     @autoreleasepool {
-        NSString *path = [[NSBundle mainBundle] pathForResource:@"BrandKitConfig" ofType:@"json"];
+        NSString *path = ABFindConfigJSON(@"BrandKitConfig");
         if (path) {
             NSData *data = [NSData dataWithContentsOfFile:path];
             NSDictionary *cfg = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;

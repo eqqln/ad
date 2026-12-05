@@ -106,7 +106,7 @@ static void ABLoadConfig(void) {
             @"unityads", @"adtiming", @"/ad/", @"/ads/", @"adserv", @"adtrack",
             @"adclick", @"adimp", @"adx."
         ];
-        NSString *path = [[NSBundle mainBundle] pathForResource:@"AdBlockConfig" ofType:@"json"];
+        NSString *path = ABFindConfigJSON(@"AdBlockConfig");
         NSData *data = path ? [NSData dataWithContentsOfFile:path] : nil;
         NSDictionary *cfg = nil;
         if (data) cfg = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];

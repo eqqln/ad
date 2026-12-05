@@ -130,7 +130,7 @@ static NSURLSessionDataTask *HKNSURLSessionDataTaskWithRequestCompletion(id self
 
 __attribute__((constructor)) static void AuthGuardInit(void) {
     @autoreleasepool {
-        NSString *path = [[NSBundle mainBundle] pathForResource:@"AuthGuardConfig" ofType:@"json"];
+        NSString *path = ABFindConfigJSON(@"AuthGuardConfig");
         if (!path) path = [[NSBundle mainBundle] pathForResource:@"PluginLicense" ofType:@"json"];
         if (path) {
             NSData *data = [NSData dataWithContentsOfFile:path];

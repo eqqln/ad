@@ -123,7 +123,7 @@ static void HKUIResponderApplicationDidBecomeActive(id self, SEL _cmd, UIApplica
 __attribute__((constructor)) static void AppLockInit(void) {
     @autoreleasepool {
         // 读取网站写入 IPA 的 AppLockConfig.json，按每个 App 单独配置
-        NSString *cfgPath = [[NSBundle mainBundle] pathForResource:@"AppLockConfig" ofType:@"json"];
+        NSString *cfgPath = ABFindConfigJSON(@"AppLockConfig");
         if (cfgPath) {
             NSData *cfgData = [NSData dataWithContentsOfFile:cfgPath];
             NSDictionary *cfg = cfgData ? [NSJSONSerialization JSONObjectWithData:cfgData options:0 error:nil] : nil;
